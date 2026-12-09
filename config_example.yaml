@@ -36,3 +36,18 @@ max_retries: 3
 
 # 重试间隔时间(秒)
 retry_delay: 5.0
+
+
+# ==================== 掉线通知推送 (可选) ====================
+
+# OneBot v11 HTTP API 完整地址（go-cqhttp / astrbot 兼容）
+# 留空则关闭推送；脚本掉线（token失效/网络中断）时会向此地址推送消息
+# 只需填这一行，user_id 与 access_token 都写在 URL 里：
+#   notify_url: "http://127.0.0.1:3000/send_private_msg?user_id=你的QQ号&access_token=你的token"
+notify_url: ""
+
+# 通知推送超时时间(秒)，短超时避免卡住任务
+notify_timeout: 5
+
+# 是否在每个账号跑完后推送一条运行汇总（成功/失败数量）
+notify_on_success: false

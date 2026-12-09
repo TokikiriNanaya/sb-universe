@@ -95,3 +95,21 @@ class Config:
     def timeout(self) -> int:
         """获取请求超时时间(秒)"""
         return self._config.get('timeout', 30)
+    
+    @property
+    def notify_url(self) -> str:
+        """获取掉线通知推送URL（OneBot v11 HTTP API 完整URL，留空则关闭推送）
+        
+        示例: http://127.0.0.1:3000/send_private_msg?user_id=1406497296&access_token=xxx
+        """
+        return (self._config.get('notify_url') or "").strip()
+    
+    @property
+    def notify_timeout(self) -> float:
+        """获取通知推送超时时间(秒)"""
+        return self._config.get('notify_timeout', 5)
+    
+    @property
+    def notify_on_success(self) -> bool:
+        """是否在运行结束时推送汇总通知"""
+        return bool(self._config.get('notify_on_success', False))

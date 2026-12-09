@@ -2,6 +2,7 @@
 300英雄宅基地自动任务工具 - 业务服务模块
 """
 import json
+import requests
 from typing import Dict, Any, Optional
 from logger import logger
 from config_manager import Config
@@ -80,6 +81,10 @@ class UserService:
             logger.info("Token验证成功")
             return msg_data
             
+        except requests.exceptions.RequestException:
+            # 网络层异常向上抛出：调用方据此区分"网络掉线"与"token 失效"，
+            # 避免把连不上服务器误报成 token 过期
+            raise
         except Exception as e:
             logger.error(f"Token验证失败: {e}")
             return None

@@ -6,9 +6,13 @@ import sys
 import time
 from datetime import datetime
 from typing import Optional
+
+import requests
+
 from logger import logger
 from config_manager import Config
 from api_client import APIClient
+from notifier import get_notifier
 from services import (
     UserService, 
     PostService, 
@@ -87,6 +91,10 @@ class TaskRunner:
         self.guid = None
         self.role_id = None
         self.role_name = None
+        
+        # 掉线通知（未配置 notify_url 时为空操作）
+        self.notifier = get_notifier(self.config)
+        self.auth_fail_reason = None
     
     def authenticate(self) -> bool:
         """
@@ -97,9 +105,16 @@ class TaskRunner:
         """
         logger.info(f"正在验证Token... [{self.account.name}]")
         
-        msg_data = self.user_service.validate_token()
+        try:
+            msg_data = self.user_service.validate_token()
+        except requests.exceptions.RequestException as e:
+            # 网络层失败：无法判断登录态，按"掉线"通知
+            logger.error(f"[{self.account.name}] 认证请求网络异常: {e}")
+            self.auth_fail_reason = f"无法连接服务器（网络异常）：{e}"
+            return False
         
         if not msg_data:
+            self.auth_fail_reason = "Token 无效或已过期，请重新获取并更新 config.yaml"
             return False
         
         # 保存用户信息
@@ -698,6 +713,18 @@ class TaskRunner:
             f"经过 {max_rounds} 轮补足仍有任务未完成: {sorted(set(remaining) | stubborn)}"
         )
     
+    def _notify_offline(self, reason: str):
+        """推送掉线通知（推送失败不影响主流程）"""
+        if not self.notifier.enabled:
+            logger.debug("未配置 notify_url，跳过掉线通知")
+            return
+        logger.info(f"[{self.account.name}] 正在推送掉线通知...")
+        self.notifier.send_offline(
+            account_name=self.account.name,
+            reason=reason,
+            role_name=self.role_name
+        )
+    
     def run(self):
         """运行任务"""
         try:
@@ -709,6 +736,7 @@ class TaskRunner:
             # 认证
             if not self.authenticate():
                 logger.error(f"[{self.account.name}] 认证失败，跳过此账号")
+                self._notify_offline(self.auth_fail_reason or "认证失败")
                 return False
             
             # 执行任务
@@ -718,8 +746,20 @@ class TaskRunner:
             logger.info(f"[{self.account.name}] 任务完成")
             return True
             
+        except requests.exceptions.RequestException as e:
+            # 运行过程中网络中断：按掉线通知
+            logger.error(f"[{self.account.name}] 网络异常导致中断: {e}", exc_info=True)
+            self._notify_offline(f"运行中网络中断：{e}")
+            return False
+            
         except Exception as e:
             logger.error(f"[{self.account.name}] 脚本执行异常: {e}", exc_info=True)
+            if self.notifier.enabled:
+                self.notifier.send_error(
+                    account_name=self.account.name,
+                    error=e,
+                    role_name=self.role_name
+                )
             return False
         
         finally:
@@ -738,6 +778,7 @@ def main():
     
     success_count = 0
     fail_count = 0
+    failed_accounts = []
     
     # 遍历所有账号（使用已加载的配置，不再重复读取文件）
     for i, account in enumerate(global_config.accounts, 1):
@@ -753,6 +794,7 @@ def main():
             success_count += 1
         else:
             fail_count += 1
+            failed_accounts.append(account.name)
         
         # 如果不是最后一个账号，等待一段时间
         if i < global_config.account_count:
@@ -765,6 +807,14 @@ def main():
     logger.info(f"成功: {success_count} 个账号")
     logger.info(f"失败: {fail_count} 个账号")
     logger.info("="*60)
+    
+    # 运行汇总推送（需在 config.yaml 开启 notify_on_success）
+    if global_config.notify_on_success:
+        get_notifier(global_config).send_summary(
+            total=global_config.account_count,
+            success=success_count,
+            failed=failed_accounts
+        )
     
     # 返回退出码
     sys.exit(0 if fail_count == 0 else 1)

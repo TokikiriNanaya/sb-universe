@@ -95,10 +95,40 @@ account_delay: 5.0               # 账号间延迟(秒)
 timeout: 30                      # 请求超时(秒)
 max_retries: 3                   # 网络请求/发帖/浏览失败重试次数
 retry_delay: 5.0                 # 重试间隔(秒)
+
+# ==================== 掉线通知 (可选) ====================
+notify_url: ""                   # OneBot v11 推送地址，留空关闭
+notify_timeout: 5                # 推送超时(秒)
+notify_on_success: false         # 是否推送运行汇总
 ```
 
 > 每日任务奖励无需配置：脚本会自动拉取服务器下发的当日任务并动态领取。
 > 购买道具的商品ID/地址ID为固定值（26/0），已写入代码，无需配置。
+
+## 🔔 掉线通知（QQ 推送）
+
+脚本掉线时会通过 OneBot v11 HTTP API 推送消息到 QQ，只需配置一个完整 URL。
+兼容 go-cqhttp 及 AstrBot 的 aiocqhttp 实现，接口文档见
+[go-cqhttp API](https://docs.go-cqhttp.org/api/#基础传输)。
+
+```yaml
+notify_url: "http://127.0.0.1:3000/send_private_msg?user_id=1406497296&access_token=你的token"
+```
+
+- `user_id` 填接收消息的 QQ 号，`access_token` 填 AstrBot/OneBot 端配置的 token
+- OneBot 不在本机时改成实际地址（如 `http://192.168.1.10:3000/...`），支持内网 IP 与域名
+- 留空 `notify_url` 则完全关闭通知，不影响任何任务逻辑
+
+**会推送的场景：**
+
+| 场景 | 说明 |
+|------|------|
+| Token 失效 | 登录验证返回空，需要重新抓包更新 token |
+| 网络中断 | 运行过程中连接服务器失败（超时/断网） |
+| 脚本异常 | 未预期的代码异常，附带异常信息 |
+| 运行汇总 | 可选，`notify_on_success: true` 时在全部账号跑完后推送成功/失败统计 |
+
+推送失败只记日志，绝不会阻塞或中断任务。本机与内网地址会自动绕过系统 HTTP 代理。
 
 ## ⏰ 定时执行
 
@@ -133,6 +163,7 @@ sb-universe/
 ├── logger.py           # 日志模块
 ├── api_client.py       # HTTP客户端模块
 ├── services.py         # 业务服务模块
+├── notifier.py         # 掉线通知推送（OneBot v11）
 
 ├── requirements.txt    # 依赖包列表
 └── README.md          # 说明文档
@@ -158,6 +189,7 @@ config_manager.py + logger.py (基础设施层)
 - **logger.py**: 日志系统
 - **api_client.py**: HTTP客户端
 - **services.py**: 业务服务（UserService, PostService, SocialService, TaskService, StatsService）
+- **notifier.py**: 掉线通知（OneBot v11 HTTP API，失败降级不影响主流程）
 - **main.py**: 任务执行器
 
 ## 💡 进阶使用
@@ -173,6 +205,13 @@ config_manager.py + logger.py (基础设施层)
 详见代码注释和示例。
 
 ## 📝 更新日志
+
+### v2.3.0 (2026-12-09)
+
+- ✨ 新增掉线通知推送（OneBot v11 HTTP API / go-cqhttp / AstrBot），只需配置一个完整 URL
+- ✨ 推送场景：Token 失效、网络中断、脚本异常；可选运行汇总（`notify_on_success`）
+- ✨ 本机与内网地址自动绕过系统代理；推送失败降级为日志，不阻塞任务
+- 🔧 登录验证区分"网络掉线"与"token 失效"，避免掉线时误报 token 过期
 
 ### v2.2.0 (2026-09-05)
 
